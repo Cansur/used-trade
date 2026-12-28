@@ -112,7 +112,11 @@ public class ProductService {
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public void reserve(Long productId) {
-        getProduct(productId).reserve();
+        Product product = getProduct(productId);
+        product.reserve();
+        // AI-NOTE: 호출자의 거래 INSERT 보다 상품 UPDATE 를 먼저 보내려고 여기서 flush 한다. 지우면 데드락이 돌아온다.
+        // INSERT 가 먼저면 외래 키 검사로 상품 행에 공유 락이 걸리고, 동시 요청끼리 배타 락을 서로 기다린다 (ADR-2 에러 상황 4).
+        productRepository.saveAndFlush(product);
     }
 
     /**

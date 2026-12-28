@@ -383,7 +383,7 @@ class ProductServiceTest {
     class TradeTransitions {
 
         @Test
-        @DisplayName("reserve — AVAILABLE 상품이 TRADING 으로 전이")
+        @DisplayName("reserve — AVAILABLE 상품이 TRADING 으로 전이하고 바로 flush (거래 INSERT 보다 먼저)")
         void reserve_available_toTrading() {
             Product product = makeProduct(ProductStatus.AVAILABLE);
             given(productRepository.findById(10L)).willReturn(Optional.of(product));
@@ -391,6 +391,7 @@ class ProductServiceTest {
             productService.reserve(10L);
 
             assertThat(product.getStatus()).isEqualTo(ProductStatus.TRADING);
+            verify(productRepository).saveAndFlush(product);
         }
 
         @Test

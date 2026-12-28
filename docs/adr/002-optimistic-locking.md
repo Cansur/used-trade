@@ -70,6 +70,7 @@ public TradeResponse reserve(Long buyerId, Long productId) {
 ```
 
 - saveAndFlush - 충돌을 커밋 전에 메서드 안에서 드러냄. 재시도의 필수 조건은 아님 (에러 상황 3)
+- 저장 순서 - `ProductService.reserve` 가 상품 UPDATE 를 거래 INSERT 보다 먼저 flush (에러 상황 4)
 - 재시도 정책 - 최대 3회, 50ms × 2
 
 ### 측정 결과
@@ -114,7 +115,7 @@ public TradeResponse reserve(Long buyerId, Long productId) {
 | 재시도된 충돌 | 23건 (데드락 17, 버전 충돌 6) | 24건 (데드락 20, 버전 충돌 4) |
 | 재시도 소진 | 0건 | 0건 |
 
-결론 : `saveAndFlush` 는 유지하되 이유를 바로잡음. 재시도의 필수 조건이 아니라 충돌을 일찍 드러내는 선택. 재시도의 약 80% 는 버전 충돌이 아닌 데드락이었고 원인은 미확인
+결론 : `saveAndFlush` 는 유지하되 이유를 바로잡음. 재시도의 필수 조건이 아니라 충돌을 일찍 드러내는 선택. 재시도의 약 80% 는 버전 충돌이 아닌 데드락이었음 (원인과 해결은 에러 상황 4)
 
 원인 검증 : 트랜잭션 advisor 를 `order=0` 으로 올려 순서를 뒤집고, N=20 을 3회씩 실행해 비교 (2026-11-05)
 
@@ -129,6 +130,32 @@ public TradeResponse reserve(Long buyerId, Long productId) {
 - Retry 가 바깥이어야 시도마다 새 트랜잭션이 시작됨. 안쪽이면 실패한 트랜잭션 안에서 다시 시도함
 - 어노테이션을 적는 순서는 무관. advice 순서는 advisor 의 order 로 정해짐 (`@Transactional` 을 위로 옮기고 `save()` 로 바꿔도 `TradeReserveConcurrencyTest` 3회 통과)
 - 이 순서는 `@EnableRetry` 기본값에 기대고, 뒤집혀도 `TradeReserveConcurrencyTest` 는 통과함. 그래서 `TradeServiceAdviceOrderTest` 로 고정
+
+### 4. 동시 예약 데드락 — 거래 INSERT 가 상품 UPDATE 보다 먼저 나감
+
+상황 : 같은 상품을 동시에 예약하면 재시도되는 충돌 대부분이 버전 충돌이 아닌 데드락
+
+문제 : 코드는 상품 상태를 먼저 바꾸지만 실제 SQL 은 거래 INSERT → 상품 UPDATE 순서
+
+1. 거래 INSERT 의 외래 키 검사가 상품 행에 공유 락 (S) 을 걺. 여러 요청이 함께 쥘 수 있음
+2. 상품 UPDATE 는 배타 락 (X) 이 필요해 서로의 공유 락이 풀리기를 기다림 → 데드락
+
+`trades.id` 가 IDENTITY 라 INSERT 는 저장 호출 즉시 나가고, 상품 UPDATE 는 flush 때 나감. InnoDB 데드락 기록에서도 두 트랜잭션이 같은 상품 행의 `lock mode S` 를 쥔 채 `lock_mode X` 를 기다림
+
+결론 : `ProductService.reserve` 에서 `saveAndFlush` 로 상품 UPDATE 를 먼저 보냄. 먼저 UPDATE 한 요청만 배타 락을 쥐고, 뒤 요청은 공유 락 없이 기다렸다가 버전 충돌로 끝남
+
+검증 : 같은 상품 동시 예약을 N 마다 10회씩 3번 (30회) 실행한 합계 (2026-12-28, 로컬 MySQL 8.0.40)
+
+| | N=20 수정 전 | N=20 수정 후 | N=50 수정 전 | N=50 수정 후 |
+|---|---|---|---|---|
+| 데드락 | 312건 | 0건 | 346건 | 0건 |
+| 버전 충돌 | 33건 | 266건 | 32건 | 270건 |
+| 회차마다 저장된 거래 | 1건 | 1건 | 1건 | 1건 |
+
+- 데드락 수는 `information_schema.innodb_metrics` 의 `lock_deadlocks`, 버전 충돌은 `RetryListener` 로 셈
+- 충돌이 사라진 것이 아니라 의도한 버전 충돌로 바뀐 것. 재시도는 계속 필요
+- 외래 키만 제거해도 데드락이 0건이 되어 원인은 확인됨. 하지만 외래 키는 거래가 있는 상품의 삭제를 막고 있어 유지
+- 데드락 예외는 다른 경로에 대비해 재시도 대상에 남겨 둠
 
 <br>
 
