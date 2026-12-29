@@ -40,8 +40,8 @@ import org.springframework.transaction.annotation.Transactional;
  * <ul>
  *   <li>대상: {@link OptimisticLockingFailureException} (JPA @Version 충돌) +
  *       {@link CannotAcquireLockException} (MySQL InnoDB 데드락 검출 → 트랜잭션 롤백).
- *       동시 reserve 통합 테스트에서 둘 다 실측됨 — 동일 product row 갱신 경합으로
- *       일부는 옵티미스틱 충돌로, 일부는 InnoDB 데드락으로 떨어진다.</li>
+ *       동시 reserve 의 데드락은 상품 UPDATE 를 거래 INSERT 보다 먼저 보내 없앴다 (ADR-2 에러 상황 4).
+ *       다른 경로의 데드락에 대비해 재시도 대상에는 남겨 둔다.</li>
  *   <li>최대 3회 (초기 시도 1회 + 재시도 2회)</li>
  *   <li>지수 백오프 — 50ms → 100ms (multiplier 2)</li>
  *   <li>모두 실패하면 {@link #recoverFromConcurrencyFailure} 가 {@code TRADE_ALREADY_RESERVED} 로 변환</li>
@@ -89,8 +89,7 @@ public class TradeService {
         //    같은 트랜잭션에 합류하므로 상품 변경과 거래 저장이 함께 커밋/롤백된다
         productService.reserve(productId);
 
-        // 즉시 flush — Product 의 @Version 충돌이 커밋 전에 이 메서드 안에서 드러난다.
-        // 충돌 시 OptimisticLockingFailureException → @Retryable 이 재시도.
+        // Product 의 @Version 충돌은 위 productService.reserve 의 flush 에서 드러나고 @Retryable 이 재시도한다.
         Trade saved = tradeRepository.saveAndFlush(trade);
         return TradeResponse.from(saved);
     }

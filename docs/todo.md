@@ -73,10 +73,6 @@
 - [ ] **OUTBOX-2** Outbox 테이블 + 릴레이 (발행 / 재시도 / 실패 처리)
 - [ ] **OUTBOX-3** 장애 주입 테스트 — T2 실패, 크래시 상황에서 자동 복구 입증 + ADR-5 한계 표 갱신
 
-### 조사
-
-- [ ] **INV-1** 동시 예약 데드락 원인 조사 — 재시도의 약 80% 가 버전 충돌이 아닌 데드락 (`CannotAcquireLockException`), 원인 미확인 ([ADR-2](adr/002-optimistic-locking.md) 에러 상황 3). `SHOW ENGINE INNODB STATUS` 로 확인
-
 ### M7. AWS 재배포 (마지막)
 
 - [ ] **AWS-1** [deploy/aws-setup.md](deploy/aws-setup.md) 다시 익히기 — Step 7+8 재실행 (~15분)
@@ -89,6 +85,7 @@
 
 - [x] **SPEC-3** QA 테스트 리스트 — 근거: [specs/assist-qa.md](specs/assist-qa.md) A~L 12개 그룹. 2026-11-08 미결 2건 결정: 제목만 허용 ([assist-spec](specs/assist-spec.md) 2-2, QA A3), 키워드 겹침은 최장 키워드 → 일치 수 → 동률 `null` ([ADR-007](adr/007-listing-assist.md) 4절, QA F3·F5·F6). `price-anchors.csv` 시뮬레이션으로 규칙 확인, 이때 QA F1 오류 ("아이폰" 단독은 매칭 안 됨) 수정
 
+- [x] **INV-1** 동시 예약 데드락 원인 조사 + 제거 — 근거: `ProductService.reserve` 의 flush 순서, `ProductServiceTest`, N=20 30회 합계 데드락 312건 → 0건, [ADR-2](adr/002-optimistic-locking.md) 에러 상황 4
 - [x] **ARCH-2** trade ↔ payment 패키지 순환 해소 + 순환 금지 규칙 — 근거: PR #14 (`d1e41e7`). `saga` 패키지 분리, `ArchitectureTest.noCyclesBetweenTopLevelPackages` 이동 전 실패 / 이동 후 통과, 전체 160 / 0, 확정 API HTTP 확인 (401 / 403 / 200 / 404), [ADR-1](adr/001-modular-monolith.md) 에러 상황 2
 - [x] **ARCH-1** 도메인 경계 정리 — 근거: PR #13 (`3b72ab1`). 다른 도메인 Repository 주입 제거, 상품 상태 전이를 `ProductService` 로 이동 (`Propagation.MANDATORY`), ArchUnit 규칙 4개, `TradeServiceAdviceOrderTest`. 전체 156 / 0, [ADR-1](adr/001-modular-monolith.md) 에러 상황 3·4, [ADR-2](adr/002-optimistic-locking.md) 에러 상황 3
 
